@@ -10,7 +10,7 @@ import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_API_KEY
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -75,12 +75,27 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.data[DOMAIN].pop(entry.entry_id)
         if not hass.data[DOMAIN]:
             hass.services.async_remove(DOMAIN, SERVICE_SET_MIN_SOC)
+            hass.services.async_remove(DOMAIN, "get_schedule")
             hass.services.async_remove(DOMAIN, LEGACY_SERVICE_SET_CHARGE_PERIODS)
     return unload_ok
 
 
 def _register_services(hass: HomeAssistant) -> None:
     """Register writable FoxESS services."""
+
+    async def async_handle_get_schedule(call: ServiceCall) -> dict[str, Any]:
+        coordinator = _find_coordinator(hass, call.data["device_sn"])
+        flag = await coordinator.api.async_get_scheduler_flag(coordinator.device_sn)
+        snapshot = await coordinator.api.async_get_scheduler(coordinator.device_sn)
+        return {"flag": flag, "schedule": snapshot}
+
+    hass.services.async_register(
+        DOMAIN,
+        "get_schedule",
+        async_handle_get_schedule,
+        schema=vol.Schema({vol.Required("device_sn"): cv.string}),
+        supports_response=SupportsResponse.ONLY,
+    )
 
     async def async_handle_set_min_soc(call: ServiceCall) -> None:
         coordinator = _find_coordinator(hass, call.data["device_sn"])
